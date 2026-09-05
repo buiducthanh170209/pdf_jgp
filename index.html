@@ -1,9 +1,10 @@
+
 <!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>PDF → JPG (ĐT)</title>
+  <title>PDF → JPG (Sửa lỗi)</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
     * {
@@ -35,8 +36,6 @@
       font-size: 0.9rem;
       margin-bottom: 20px;
     }
-
-    /* Nút chọn file lớn */
     .file-btn {
       display: block;
       width: 100%;
@@ -53,7 +52,6 @@
     .file-btn:active {
       background: #2563eb;
     }
-
     .file-name {
       text-align: center;
       font-size: 0.95rem;
@@ -62,8 +60,6 @@
       word-break: break-all;
       min-height: 24px;
     }
-
-    /* Tùy chọn */
     .options {
       background: white;
       border-radius: 14px;
@@ -91,8 +87,6 @@
       font-size: 1rem;
       background: #f8f8f8;
     }
-
-    /* Nút chuyển đổi */
     .convert-btn {
       display: block;
       width: 100%;
@@ -111,7 +105,6 @@
     .convert-btn:active:not(:disabled) {
       background: #059669;
     }
-
     #status {
       text-align: center;
       font-size: 0.95rem;
@@ -119,8 +112,6 @@
       margin-bottom: 16px;
       min-height: 24px;
     }
-
-    /* Kết quả */
     .result-card {
       background: white;
       border-radius: 14px;
@@ -137,21 +128,25 @@
       padding: 12px;
       display: flex;
       gap: 10px;
+      flex-wrap: wrap;
     }
-    .save-btn {
+    .save-btn, .open-btn {
       flex: 1;
+      min-width: 120px;
       background: #3b82f6;
       color: white;
       border: none;
       padding: 14px;
-      font-size: 1rem;
+      font-size: 0.95rem;
       font-weight: 600;
       border-radius: 10px;
     }
-    .save-btn:active {
-      background: #2563eb;
+    .open-btn {
+      background: #6366f1;
     }
-
+    .save-btn:active, .open-btn:active {
+      opacity: 0.85;
+    }
     .tip {
       font-size: 0.85rem;
       color: #666;
@@ -159,46 +154,61 @@
       margin-top: 20px;
       line-height: 1.5;
     }
+    .note {
+      background: #fef3c7;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.85rem;
+      color: #92400e;
+      margin-bottom: 16px;
+      line-height: 1.4;
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <h1>PDF → JPG</h1>
-    <p class="sub">by tiến anh • làm xong mẹ bấm lưu vào ảnh điện thoại là thấy</p>
+    <p class="sub">Bản sửa lỗi • giảm đen + ổn định hơn trên iPhone</p>
 
-    <!-- Nút chọn file -->
+    <div class="note">
+      💡 Nếu vẫn bị đen: thử chọn <b>Vừa</b>. Trên iPhone nên dùng nút <b>Mở ảnh</b> rồi giữ tay vào ảnh → Lưu vào Ảnh.
+    </div>
+
     <button class="file-btn" id="chooseBtn">📂 Chọn file PDF</button>
     <input type="file" id="fileInput" accept="application/pdf" hidden />
 
     <div class="file-name" id="fileName">Chưa chọn file</div>
 
-    <!-- Tùy chọn -->
     <div class="options">
       <div class="option-row">
         <label>Độ nét</label>
         <select id="scale">
-          <option value="1.5">Vừa</option>
-          <option value="2" selected>Cao</option>
+          <option value="1.2">Thấp (nhẹ)</option>
+          <option value="1.5" selected>Vừa (khuyên dùng)</option>
+          <option value="2">Cao</option>
           <option value="2.5">Rất cao</option>
         </select>
       </div>
     </div>
 
-    <!-- Nút chuyển đổi -->
     <button class="convert-btn" id="convertBtn" disabled>Chuyển thành ảnh</button>
 
     <div id="status"></div>
-
-    <!-- Kết quả sẽ hiện ở đây -->
     <div id="results"></div>
 
     <p class="tip">
-      Sau khi bấm <strong>Lưu ảnh</strong> → chọn “Lưu vào Ảnh / Photos” hoặc “Tải về” rồi mở thư viện ảnh.
+      <b>iPhone:</b> Bấm “Mở ảnh” → giữ tay vào ảnh → chọn “Thêm vào Ảnh”.<br>
+      <b>Android:</b> Bấm “Lưu ảnh” là được.
     </p>
   </div>
 
   <script>
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    // Tắt một số tính năng dễ gây lỗi trên iOS
+    if (pdfjsLib.GlobalWorkerOptions) {
+      // Giữ worker bình thường
+    }
 
     const chooseBtn = document.getElementById('chooseBtn');
     const fileInput = document.getElementById('fileInput');
@@ -210,15 +220,29 @@
 
     let selectedFile = null;
     let jpgBlobs = [];
+    let objectUrls = []; // để revoke sau
 
-    // Chọn file
+    function isIOS() {
+      return /iPad|iPhone|iPod/.test(navigator.userAgent) || 
+             (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
+    function releaseCanvas(canvas) {
+      try {
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, 1, 1);
+      } catch (e) {}
+    }
+
     chooseBtn.addEventListener('click', () => fileInput.click());
 
     fileInput.addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (!file) return;
 
-      if (file.type !== 'application/pdf') {
+      if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
         alert('Vui lòng chọn file PDF!');
         return;
       }
@@ -229,9 +253,11 @@
       resultsEl.innerHTML = '';
       statusEl.textContent = '';
       jpgBlobs = [];
+      // dọn URL cũ
+      objectUrls.forEach(u => URL.revokeObjectURL(u));
+      objectUrls = [];
     });
 
-    // Chuyển đổi
     convertBtn.addEventListener('click', async () => {
       if (!selectedFile) return;
 
@@ -239,12 +265,27 @@
       statusEl.textContent = 'Đang đọc PDF...';
       resultsEl.innerHTML = '';
       jpgBlobs = [];
+      objectUrls.forEach(u => URL.revokeObjectURL(u));
+      objectUrls = [];
 
       try {
         const arrayBuffer = await selectedFile.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const pdf = await pdfjsLib.getDocument({ 
+          data: arrayBuffer,
+          // Một số tùy chọn giúp ổn định hơn
+          useSystemFonts: true,
+          disableFontFace: false
+        }).promise;
+
         const total = pdf.numPages;
-        const scale = parseFloat(scaleSelect.value);
+        let scale = parseFloat(scaleSelect.value);
+
+        // Tự giảm scale nếu là iOS và số trang nhiều để tránh crash
+        if (isIOS() && total > 5 && scale > 1.5) {
+          scale = 1.5;
+          statusEl.textContent = 'iPhone: tự giảm độ nét để tránh lỗi...';
+          await new Promise(r => setTimeout(r, 400));
+        }
 
         for (let i = 1; i <= total; i++) {
           statusEl.textContent = `Đang tạo ảnh trang ${i}/${total}...`;
@@ -252,45 +293,63 @@
           const page = await pdf.getPage(i);
           const viewport = page.getViewport({ scale });
 
-          const canvas = document.createElement('canvas');
-          const ctx = canvas.getContext('2d');
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
+          // Giới hạn kích thước canvas quá lớn trên mobile (tránh invalid state)
+          const maxDim = isIOS() ? 4096 : 8192;
+          let finalViewport = viewport;
+          if (viewport.width > maxDim || viewport.height > maxDim) {
+            const ratio = Math.min(maxDim / viewport.width, maxDim / viewport.height);
+            finalViewport = page.getViewport({ scale: scale * ratio });
+          }
 
-          // Nền trắng
+          const canvas = document.createElement('canvas');
+          // alpha: false giúp giảm vùng đen / trong suốt
+          const ctx = canvas.getContext('2d', { alpha: false });
+          canvas.width = Math.floor(finalViewport.width);
+          canvas.height = Math.floor(finalViewport.height);
+
+          // Nền trắng chắc chắn
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-          await page.render({
+          // Render
+          const renderTask = page.render({
             canvasContext: ctx,
-            viewport: viewport
-          }).promise;
+            viewport: finalViewport
+          });
 
-          // Tạo blob JPG
-          const blob = await new Promise(resolve => {
-            canvas.toBlob(resolve, 'image/jpeg', 0.92);
+          await renderTask.promise;
+
+          // Tạo JPG
+          const blob = await new Promise((resolve, reject) => {
+            canvas.toBlob((b) => {
+              if (b) resolve(b);
+              else reject(new Error('Không tạo được ảnh'));
+            }, 'image/jpeg', 0.92);
           });
 
           jpgBlobs.push(blob);
 
-          // Hiển thị kết quả
           const url = URL.createObjectURL(blob);
+          objectUrls.push(url);
+
           const card = document.createElement('div');
           card.className = 'result-card';
           card.innerHTML = `
-            <img src="${url}" alt="Trang ${i}" />
+            <img src="${url}" alt="Trang ${i}" loading="lazy" />
             <div class="result-actions">
-              <button class="save-btn" data-index="${i-1}">
-                💾 Lưu ảnh trang ${i}
-              </button>
+              <button class="save-btn" data-index="${i-1}">💾 Lưu ảnh</button>
+              <button class="open-btn" data-url="${url}">👁 Mở ảnh</button>
             </div>
           `;
           resultsEl.appendChild(card);
+
+          // Giải phóng canvas ngay để đỡ tốn RAM (quan trọng trên iPhone)
+          releaseCanvas(canvas);
         }
 
         statusEl.textContent = `Xong! Đã tạo ${total} ảnh.`;
-        
-        // Gắn sự kiện lưu ảnh
+
+        // Gắn sự kiện
         document.querySelectorAll('.save-btn').forEach(btn => {
           btn.addEventListener('click', function() {
             const index = parseInt(this.dataset.index);
@@ -298,20 +357,33 @@
           });
         });
 
+        document.querySelectorAll('.open-btn').forEach(btn => {
+          btn.addEventListener('click', function() {
+            const url = this.dataset.url;
+            // Mở ảnh full → người dùng giữ tay để lưu (tốt nhất trên iOS)
+            window.open(url, '_blank');
+          });
+        });
+
       } catch (err) {
         console.error(err);
-        statusEl.textContent = 'Lỗi: ' + (err.message || 'Không đọc được PDF');
+        let msg = err.message || 'Không đọc được PDF';
+        if (msg.includes('invalid state') || msg.includes('InvalidState')) {
+          msg = 'Lỗi bộ nhớ (canvas). Hãy chọn độ nét "Vừa" hoặc "Thấp" rồi thử lại.';
+        }
+        statusEl.textContent = 'Lỗi: ' + msg;
       }
 
       convertBtn.disabled = false;
     });
 
-    // Hàm lưu ảnh (quan trọng trên điện thoại)
     function saveImage(index, filename) {
       const blob = jpgBlobs[index];
+      if (!blob) return;
+
       const url = URL.createObjectURL(blob);
 
-      // Cách 1: Dùng thẻ a download (hoạt động tốt trên Android)
+      // Cách 1: download (Android / desktop)
       const a = document.createElement('a');
       a.href = url;
       a.download = filename;
@@ -320,15 +392,15 @@
       a.click();
       document.body.removeChild(a);
 
-      // Cách 2: Mở ảnh ra tab mới (hữu ích trên iOS)
-      // Người dùng có thể giữ vào ảnh → "Lưu vào Ảnh"
-      setTimeout(() => {
-        // Giữ URL một lúc để người dùng có thể mở
-        // window.open(url, '_blank'); // bỏ comment nếu muốn tự mở
-      }, 300);
+      // Cách 2: trên iOS thường không tải được → nhắc mở ảnh
+      if (isIOS()) {
+        statusEl.textContent = 'iPhone: nếu không thấy file tải về, hãy bấm “Mở ảnh” rồi giữ tay vào ảnh → Lưu vào Ảnh.';
+      } else {
+        statusEl.textContent = `Đã tải: ${filename}`;
+      }
 
-      // Thông báo
-      statusEl.textContent = `Đã tải: ${filename}. Kiểm tra thư mục Tải về hoặc Ảnh.`;
+      // Không revoke ngay để iOS còn dùng được
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
   </script>
 </body>
